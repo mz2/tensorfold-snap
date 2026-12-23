@@ -1,15 +1,16 @@
 name: tensorfold
 base: core24
 version: &version v1.4.8
-summary: Run local language models on NVIDIA DGX Spark
+summary: Run local language models on NVIDIA GPUs
 description: |
-  TensorFold serves language models through a local API. This build targets
-  the NVIDIA GB10 GPU on DGX Spark. Model weights are downloaded separately.
+  TensorFold serves language models through a local API. Supports amd64 CUDA
+  systems and ARM64 DGX Spark. Model weights are downloaded separately.
 grade: devel
 confinement: strict
 license: Apache-2.0
 platforms:
   arm64:
+  amd64:
 
 apps:
   tensorfold:
@@ -21,8 +22,12 @@ apps:
 parts:
   zig:
     plugin: dump
-    source: https://ziglang.org/download/0.17.0/zig-aarch64-linux-0.17.0.tar.xz
-    source-checksum: sha256/9e8d11661d4ae3bd57702a3832781e23ad151dde5798e16a5ccd503f65234ff8
+    source:
+      - on amd64: https://ziglang.org/download/0.17.0/zig-x86_64-linux-0.17.0.tar.xz
+      - on arm64: https://ziglang.org/download/0.17.0/zig-aarch64-linux-0.17.0.tar.xz
+    source-checksum:
+      - on amd64: sha256/1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026
+      - on arm64: sha256/9e8d11661d4ae3bd57702a3832781e23ad151dde5798e16a5ccd503f65234ff8
     organize:
       '*': toolchain/
     prime: ['-*']
@@ -38,10 +43,17 @@ parts:
       zig="$CRAFT_STAGE/toolchain/zig"
       test "$("$zig" version)" = "$(cat .zig-version)"
       cuda=/usr/local/cuda
-      "$zig" build -Dgpu=spark -Dnvcc="$cuda/bin/nvcc" \
+      case "$CRAFT_ARCH_BUILD_FOR" in
+        arm64) set -- -Dgpu=spark ;;
+        amd64) set -- native -Dcpu=baseline -Dsm=80,86,110,120,121 ;;
+        *) exit 1 ;;
+      esac
+      "$zig" build "$@" -Dnvcc="$cuda/bin/nvcc" \
         -Dversion="$(git describe --tags --exact-match | sed 's/^v//')" -Dstrip=true
       install -Dm755 zig-out/native/bin/tensorfold-native "$CRAFT_PART_INSTALL/bin/tensorfold-native"
-      install -Dm644 zig-out/native/bin/libclef_cuda.so "$CRAFT_PART_INSTALL/bin/libclef_cuda.so"
+      if [ "$CRAFT_ARCH_BUILD_FOR" = arm64 ]; then
+        install -Dm644 zig-out/native/bin/libclef_cuda.so "$CRAFT_PART_INSTALL/bin/libclef_cuda.so"
+      fi
       install -Dm644 -t "$CRAFT_PART_INSTALL/share/doc/tensorfold" LICENSE NOTICE THIRD_PARTY_NOTICES.md
       install -Dm644 "$cuda/EULA.txt" "$CRAFT_PART_INSTALL/share/doc/tensorfold/CUDA-EULA.txt"
       cp -r LICENSES "$CRAFT_PART_INSTALL/share/doc/tensorfold/"
@@ -57,7 +69,7 @@ parts:
     override-build: |
       set -eu
       cd "$CRAFT_PART_SRC/../../tensorfold/build"
-      "$CRAFT_STAGE/toolchain/zig" build grammar -Dxgrammar="$CRAFT_PART_SRC"
+      "$CRAFT_STAGE/toolchain/zig" build grammar -Dcpu=baseline -Dxgrammar="$CRAFT_PART_SRC"
       install -Dm644 zig-out/native/lib/libtfgrammar.so "$CRAFT_PART_INSTALL/lib/libtfgrammar.so"
       install -Dm644 "$CRAFT_PART_SRC/LICENSE" "$CRAFT_PART_INSTALL/share/doc/tensorfold/XGrammar-LICENSE"
       install -Dm644 "$CRAFT_PART_SRC/NOTICE" "$CRAFT_PART_INSTALL/share/doc/tensorfold/XGrammar-NOTICE"

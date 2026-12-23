@@ -15,7 +15,19 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            repo: sbsa
+            key_sha: 6ea7d2737648936820e85677177957a0f6521b840d98eb0bbae0a4f003fa7249
+          - arch: amd64
+            runner: ubuntu-24.04
+            repo: x86_64
+            key_sha: d2a6b11c096396d868758b86dab1823b25e14d70333f1dfa74da5ddaf6a06dba
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     outputs:
       channel: ${{ steps.target.outputs.channel }}
@@ -43,8 +55,8 @@ jobs:
         run: |
           sudo snap install snapcraft --classic --channel=8.x/stable
           cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 -o cuda-keyring.deb https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/sbsa/cuda-keyring_1.1-1_all.deb
-          echo '6ea7d2737648936820e85677177957a0f6521b840d98eb0bbae0a4f003fa7249  cuda-keyring.deb' | sha256sum -c
+          curl -fsSL --retry 3 -o cuda-keyring.deb https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/${{ matrix.repo }}/cuda-keyring_1.1-1_all.deb
+          echo '${{ matrix.key_sha }}  cuda-keyring.deb' | sha256sum -c
           sudo dpkg -i cuda-keyring.deb
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential squashfs-tools \
@@ -56,16 +68,19 @@ jobs:
 
       - name: Check packaged executable and libraries
         run: |
-          unsquashfs -d "$RUNNER_TEMP/package" tensorfold_*_arm64.snap
+          unsquashfs -d "$RUNNER_TEMP/package" tensorfold_*_${{ matrix.arch }}.snap
           cd "$RUNNER_TEMP/package"
           export LD_LIBRARY_PATH="$PWD/lib"
           bin/tensorfold-native --version
-          python3 -c 'import ctypes; ctypes.CDLL("./lib/libtfgrammar.so"); ctypes.CDLL("./bin/libclef_cuda.so")'
+          python3 -c 'import ctypes; ctypes.CDLL("./lib/libtfgrammar.so")'
+          if [[ "$(uname -m)" == aarch64 ]]; then
+            python3 -c 'import ctypes; ctypes.CDLL("./bin/libclef_cuda.so")'
+          fi
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: tensorfold-arm64
-          path: tensorfold_*_arm64.snap
+          name: tensorfold-${{ matrix.arch }}
+          path: tensorfold_*_${{ matrix.arch }}.snap
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -79,7 +94,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: tensorfold-arm64
+          pattern: tensorfold-*
+          merge-multiple: true
       - run: sudo snap install snapcraft --classic --channel=8.x/stable
       - name: Release tested artifact to edge
         env:
@@ -87,4 +103,6 @@ jobs:
           CHANNEL: ${{ needs.build.outputs.channel }}
         run: |
           : "${SNAPCRAFT_STORE_CREDENTIALS:?Missing snap-store environment secret}"
-          snapcraft upload tensorfold_*_arm64.snap --release="$CHANNEL"
+          for arch in arm64 amd64; do
+            snapcraft upload tensorfold_*_"$arch".snap --release="$CHANNEL"
+          done

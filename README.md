@@ -1,13 +1,13 @@
-# TensorFold for DGX Spark
+# TensorFold for NVIDIA GPUs
 
-This development snap targets ARM64 and the GB10 GPU. It builds TensorFold
-from a release tag, including Clef 2 and XGrammar. It bundles CUDA runtime
+This development snap targets amd64 CUDA systems and ARM64 DGX Spark. It builds TensorFold
+from a release tag, including XGrammar and, on Spark, Clef 2. It bundles CUDA runtime
 libraries from the builder. The NVIDIA kernel module and driver must work
 on the host for inference.
 
 ## Build locally
 
-Use a clean checkout on Ubuntu 24.04 ARM64 with Git, GCC, G++, CUDA 13.0
+Use a clean checkout on Ubuntu 24.04 ARM64 or amd64 with Git, GCC, G++, CUDA 13.0
 at /usr/local/cuda and Snapcraft 8. The build downloads Zig and checks its
 SHA-256 and version against the pinned TensorFold release.
 
@@ -22,7 +22,7 @@ A stock Snapcraft VM does not include that toolkit.
 ## Install and test
 
 ```sh
-sudo snap install --dangerous ./tensorfold_v1.4.8_arm64.snap
+sudo snap install --dangerous ./tensorfold_v1.4.8_$(dpkg --print-architecture).snap
 tensorfold --help
 nvidia-smi
 tensorfold --check
@@ -41,8 +41,8 @@ upgrading. Renovate requires a connected repository and a running bot.
 
 ## GitHub Actions
 
-Pull requests and pushes to main or numbered release branches build on a
-GitHub-hosted Ubuntu 24.04 ARM64 runner. The workflow tests the unpacked
+Pull requests and pushes to main or numbered release branches build on
+GitHub-hosted Ubuntu 24.04 ARM64 and amd64 runners. The workflow tests the unpacked
 snap without a GPU and keeps the artifact for seven days.
 
 To publish, create a GitHub environment named `snap-store`. Restrict it to
@@ -51,7 +51,7 @@ trusted release branches and add the environment secret
 with upload and release permissions. Keep credentials out of Git.
 
 In Actions, select **TensorFold snap → Run workflow**, select the branch
-and tick **Publish**. The separate publishing job uploads the tested snap
+and tick **Publish**. The separate publishing job uploads both tested snaps
 to `latest/edge` from main or `1/edge` from 1.x, for example. The matching
 numbered track must already exist in the Store. Automatic runs never
 publish to the Store.
