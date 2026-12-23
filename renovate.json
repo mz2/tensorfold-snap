@@ -1,0 +1,23 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "baseBranchPatterns": ["main", "/^[0-9]+\\.x$/"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^snap\\/snapcraft\\.yaml$/"],
+      "matchStrings": ["version: &version (?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)"],
+      "depNameTemplate": "ashhart/TensorFold",
+      "datasourceTemplate": "github-releases",
+      "versioningTemplate": "semver-coerced"
+    }
+  ],
+  "packageRules": [
+    {
+      "matchBaseBranches": ["/^[0-9]+\\.x$/"],
+      "matchPackageNames": ["ashhart/TensorFold"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    }
+  ]
+}

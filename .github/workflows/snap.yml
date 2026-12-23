@@ -1,0 +1,90 @@
+name: TensorFold snap
+on:
+  pull_request:
+  push:
+    branches: [main, '[0-9]+.x']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish to the selected branch's edge channel
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    outputs:
+      channel: ${{ steps.target.outputs.channel }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Select Store track
+        id: target
+        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        run: |
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            track=latest
+          elif [[ "$GITHUB_REF" =~ ^refs/heads/([0-9]+)\.x$ ]]; then
+            track="${BASH_REMATCH[1]}"
+            grep -q "^version: &version v${track}\\." snap/snapcraft.yaml
+          else
+            echo "Publish from main or a matching major release branch" >&2
+            exit 1
+          fi
+          echo "channel=$track/edge" >> "$GITHUB_OUTPUT"
+
+      - name: Install Snapcraft and the CUDA 13.0 build dependencies
+        run: |
+          sudo snap install snapcraft --classic --channel=8.x/stable
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o cuda-keyring.deb https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/sbsa/cuda-keyring_1.1-1_all.deb
+          echo '6ea7d2737648936820e85677177957a0f6521b840d98eb0bbae0a4f003fa7249  cuda-keyring.deb' | sha256sum -c
+          sudo dpkg -i cuda-keyring.deb
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential squashfs-tools \
+            cuda-nvcc-13-0 cuda-cudart-dev-13-0 cuda-cccl-13-0 cuda-documentation-13-0 libcublas-dev-13-0
+          sudo update-alternatives --set cuda /usr/local/cuda-13.0
+
+      - name: Build from source
+        run: snapcraft pack --destructive-mode
+
+      - name: Check packaged executable and libraries
+        run: |
+          unsquashfs -d "$RUNNER_TEMP/package" tensorfold_*_arm64.snap
+          cd "$RUNNER_TEMP/package"
+          export LD_LIBRARY_PATH="$PWD/lib"
+          bin/tensorfold-native --version
+          python3 -c 'import ctypes; ctypes.CDLL("./lib/libtfgrammar.so"); ctypes.CDLL("./bin/libclef_cuda.so")'
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: tensorfold-arm64
+          path: tensorfold_*_arm64.snap
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && needs.build.outputs.channel != ''
+    runs-on: ubuntu-24.04
+    environment: snap-store
+    concurrency: snap-store-${{ needs.build.outputs.channel }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: tensorfold-arm64
+      - run: sudo snap install snapcraft --classic --channel=8.x/stable
+      - name: Release tested artifact to edge
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+          CHANNEL: ${{ needs.build.outputs.channel }}
+        run: |
+          : "${SNAPCRAFT_STORE_CREDENTIALS:?Missing snap-store environment secret}"
+          snapcraft upload tensorfold_*_arm64.snap --release="$CHANNEL"
