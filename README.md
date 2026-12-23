@@ -1,9 +1,12 @@
 # TensorFold for NVIDIA GPUs
 
-This development snap targets amd64 CUDA systems and ARM64 DGX Spark. It builds TensorFold
+This development snap targets CUDA systems on amd64 and arm64, including DGX Spark. It builds TensorFold
 from a release tag, including XGrammar and, on Spark, Clef 2. It bundles CUDA runtime
 libraries from the builder. The NVIDIA kernel module and driver must work
 on the host for inference.
+
+Both builds use baseline CPU instructions and upstream CUDA targets
+SM 80, 86, 110, 120 and 121. Hardware support varies by model.
 
 ## Build locally
 
