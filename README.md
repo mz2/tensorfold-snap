@@ -36,17 +36,18 @@ http://127.0.0.1:8080/v1. Press Ctrl+C to stop the server.
 
 ## Build locally
 
-Use a clean checkout on Ubuntu 24.04 ARM64 or amd64 with Git, GCC, G++, CUDA 13.0
-at `/usr/local/cuda` and Snapcraft 8. The build downloads Zig and checks its
-SHA-256 and version against the pinned TensorFold release.
+Use Snapcraft 9 with LXD configured on an amd64 or arm64 builder. From a
+clean checkout, run the following command.
 
 ```sh
-snapcraft pack --destructive-mode
+snapcraft pack --use-lxd
 ```
 
-This runs directly on the builder so it can use the installed CUDA toolkit.
-Use a dedicated build environment if you want to isolate the build.
-A stock Snapcraft VM does not include that toolkit.
+Snapcraft builds inside Ubuntu 26.04, downloads the pinned Zig toolchain
+and installs CUDA 13.5 from NVIDIA's repository in the build container.
+The host needs no CUDA toolkit. The snap bundles cuBLAS and the CUDA
+runtime. The GPU extension and `opengl` plug provide access to the host
+driver. The end user's Ubuntu release can differ from the snap base.
 
 ### Install and test a local build
 
@@ -56,6 +57,10 @@ tensorfold --help
 nvidia-smi
 tensorfold start --check
 ```
+
+Run `nvidia-smi` on the host. The snap omits that utility, so
+`tensorfold doctor` can report a missing GPU even when CUDA works. Check
+`tensorfold device --rescan` and run the inference test above.
 
 The local build is unsigned. The last command may request a model download.
 Weights are separate from the snap and have their own licenses.

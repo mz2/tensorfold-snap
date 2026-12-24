@@ -1,5 +1,5 @@
 name: tensorfold
-base: core24
+base: core26
 version: &version v1.4.8
 summary: Run local language models on NVIDIA GPUs
 description: |
@@ -39,9 +39,26 @@ platforms:
 apps:
   tensorfold:
     command: bin/tensorfold-native
+    extensions: [gpu]
     plugs: [home, network, network-bind, opengl]
     environment:
       LD_LIBRARY_PATH: $SNAP/lib:$LD_LIBRARY_PATH
+
+package-repositories:
+  - type: apt
+    architectures: [amd64]
+    formats: [deb]
+    path: /
+    key-id: 14BAFBC7562AD710CA04E69905FBB6DA60DF8A40
+    url: https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2604/x86_64
+    priority: 600
+  - type: apt
+    architectures: [arm64]
+    formats: [deb]
+    path: /
+    key-id: 14BAFBC7562AD710CA04E69905FBB6DA60DF8A40
+    url: https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2604/sbsa/
+    priority: 600
 
 parts:
   zig:
@@ -58,6 +75,10 @@ parts:
 
   tensorfold:
     after: [zig]
+    build-packages:
+      - build-essential
+      - cuda-minimal-build-13-5
+      - libcublas-dev-13-5
     plugin: nil
     source: https://github.com/ashhart/TensorFold.git
     source-tag: *version
@@ -66,7 +87,7 @@ parts:
       set -eu
       zig="$CRAFT_STAGE/toolchain/zig"
       test "$("$zig" version)" = "$(cat .zig-version)"
-      cuda=/usr/local/cuda
+      cuda=/usr/local/cuda-13.5
       # Match the CUDA image set in upstream zig/build/cuda.zig.
       "$zig" build native -Dcpu=baseline -Dsm=80,86,110,120,121 -Dnvcc="$cuda/bin/nvcc" \
         -Dversion="$(git describe --tags --exact-match | sed 's/^v//')" -Dstrip=true
