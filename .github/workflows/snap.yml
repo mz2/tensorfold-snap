@@ -14,7 +14,22 @@ permissions:
   contents: read
 
 jobs:
+  credentials:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    runs-on: ubuntu-24.04
+    environment: snap-store
+    steps:
+      - name: Require Snap Store credentials before compiling
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        run: |
+          : "${SNAPCRAFT_STORE_CREDENTIALS:?Missing snap-store environment secret}"
+
   build:
+    needs: credentials
+    if: >-
+      !cancelled() && (needs.credentials.result == 'success' ||
+      (needs.credentials.result == 'skipped' && !inputs.publish))
     name: Build ${{ matrix.arch }}
     strategy:
       fail-fast: false
@@ -97,13 +112,26 @@ jobs:
         with:
           pattern: tensorfold-*
           merge-multiple: true
-      - run: sudo snap install snapcraft --classic --channel=8.x/stable
-      - name: Release tested artifact to edge
+      - name: Locate both tested snaps
+        id: files
+        run: |
+          shopt -s failglob
+          for arch in arm64 amd64; do
+            files=(tensorfold_*_"$arch".snap)
+            test "${#files[@]}" -eq 1
+            echo "$arch=${files[0]}" >> "$GITHUB_OUTPUT"
+          done
+      - name: Publish amd64
+        uses: canonical/action-publish@214b86e5ca036ead1668c79afb81e550e6c54d40 # v1.2.0
         env:
           SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
-          CHANNEL: ${{ needs.build.outputs.channel }}
-        run: |
-          : "${SNAPCRAFT_STORE_CREDENTIALS:?Missing snap-store environment secret}"
-          for arch in arm64 amd64; do
-            snapcraft upload tensorfold_*_"$arch".snap --release="$CHANNEL"
-          done
+        with:
+          snap: ${{ steps.files.outputs.amd64 }}
+          release: ${{ needs.build.outputs.channel }}
+      - name: Publish arm64
+        uses: canonical/action-publish@214b86e5ca036ead1668c79afb81e550e6c54d40 # v1.2.0
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        with:
+          snap: ${{ steps.files.outputs.arm64 }}
+          release: ${{ needs.build.outputs.channel }}
