@@ -29,7 +29,7 @@ jobs:
             repo: x86_64
             key_sha: d2a6b11c096396d868758b86dab1823b25e14d70333f1dfa74da5ddaf6a06dba
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 120
+    timeout-minutes: 300
     outputs:
       channel: ${{ steps.target.outputs.channel }}
     steps:
