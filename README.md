@@ -1,12 +1,40 @@
 # TensorFold for NVIDIA GPUs
 
-This development snap targets CUDA systems on amd64 and arm64, including DGX Spark. It builds TensorFold
-from a release tag, including XGrammar and, on Spark, Clef 2. It bundles CUDA runtime
-libraries from the builder. The NVIDIA kernel module and driver must work
-on the host for inference.
+TensorFold runs language models locally and serves an OpenAI-compatible API.
+It supports NVIDIA CUDA on amd64 and arm64, including Blackwell GPUs and
+DGX Spark. This community snap bundles the CUDA runtime.
+
+You need a compatible NVIDIA GPU, an R580 or newer driver and enough GPU
+or unified memory for your model. The first download requires internet
+access and disk space. Model weights have separate licences.
+
+## Get started
+
+Install the development build with `sudo snap install tensorfold --edge`.
+Check your hardware and available memory:
+
+    tensorfold device
+
+Try one response:
+
+    tensorfold start --check
+
+TensorFold selects a model that fits, asks before downloading weights,
+prints one response and stops. Review the download size before accepting.
+
+To keep the server running, generate a private key in your shell:
+
+    export TENSORFOLD_API_KEY="$(openssl rand -hex 32)"
+    tensorfold start
+
+Use the same key in your client and set its OpenAI-compatible base URL to
+http://127.0.0.1:8080/v1. Press Ctrl+C to stop the server.
 
 Both builds use baseline CPU instructions and upstream CUDA targets
 SM 80, 86, 110, 120 and 121. Hardware support varies by model.
+
+The icon in `snap/gui/icon.png` comes from TensorFold v1.4.8,
+`app/build/icon.png`.
 
 ## Build locally
 
@@ -28,7 +56,7 @@ A stock Snapcraft VM does not include that toolkit.
 sudo snap install --dangerous ./tensorfold_v1.4.8_$(dpkg --print-architecture).snap
 tensorfold --help
 nvidia-smi
-tensorfold --check
+tensorfold start --check
 ```
 
 The local build is unsigned. The last command may request a model download.
@@ -48,10 +76,27 @@ Pull requests and pushes to main or numbered release branches build on
 GitHub-hosted Ubuntu 24.04 ARM64 and amd64 runners. The workflow tests the unpacked
 snap without a GPU and keeps the artifact for seven days.
 
-To publish, create a GitHub environment named `snap-store`. Restrict it to
+For publishing, restrict the `snap-store` GitHub environment to
 trusted release branches and add the environment secret
 `SNAPCRAFT_STORE_CREDENTIALS` using a Snapcraft export scoped to TensorFold
 with upload and release permissions. Keep credentials out of Git.
+
+For example, authenticate interactively on a trusted machine to configure
+a credential for the main branch's edge channel. Add other tracks to
+`--channels` when needed.
+
+```sh
+(
+  set -e
+  unset SNAPCRAFT_STORE_CREDENTIALS
+  dir=$(mktemp -d)
+  trap 'rm -f "$dir/login"; rmdir "$dir"' EXIT
+  PYTHON_KEYRING_BACKEND=keyring.backends.fail.Keyring snapcraft export-login \
+    --snaps=tensorfold --channels=latest/edge \
+    --acls=package_access,package_push,package_release "$dir/login"
+  gh secret set SNAPCRAFT_STORE_CREDENTIALS --env snap-store < "$dir/login"
+)
+```
 
 In Actions, select **TensorFold snap → Run workflow**, select the branch
 and tick **Publish**. The separate publishing job uploads both tested snaps
