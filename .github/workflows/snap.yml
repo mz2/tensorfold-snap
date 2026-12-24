@@ -5,6 +5,10 @@ on:
     branches: [main, '[0-9]+.x']
   workflow_dispatch:
     inputs:
+      check_only:
+        description: Check Store credentials only (skip building and publishing)
+        type: boolean
+        default: false
       publish:
         description: Publish to the selected branch's edge channel
         type: boolean
@@ -15,20 +19,24 @@ permissions:
 
 jobs:
   credentials:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    if: github.event_name == 'workflow_dispatch' && (inputs.publish || inputs.check_only)
     runs-on: ubuntu-24.04
     environment: snap-store
     steps:
-      - name: Require Snap Store credentials before compiling
+      - run: sudo snap install snapcraft --classic --channel=8.x/stable
+      - name: Verify Store access before compiling
         env:
           SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
         run: |
           : "${SNAPCRAFT_STORE_CREDENTIALS:?Missing snap-store environment secret}"
 
+          snapcraft whoami | grep -E '^(permissions|channels|snaps|expires):'
+          snapcraft status tensorfold
+
   build:
     needs: credentials
     if: >-
-      !cancelled() && (needs.credentials.result == 'success' ||
+      !cancelled() && !inputs.check_only && (needs.credentials.result == 'success' ||
       (needs.credentials.result == 'skipped' && !inputs.publish))
     name: Build ${{ matrix.arch }}
     strategy:

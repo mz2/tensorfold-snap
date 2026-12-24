@@ -101,5 +101,5 @@ a credential for the main branch's edge channel. Add other tracks to
 In Actions, select **TensorFold snap → Run workflow**, select the branch
 and tick **Publish**. The separate publishing job uploads both tested snaps
 to `latest/edge` from main or `1/edge` from 1.x, for example. The matching
-numbered track must already exist in the Store. Automatic runs never
+numbered track must already exist in the Store. Use **Check Store credentials only** to verify access without a build or upload. Automatic runs never
 publish to the Store.
