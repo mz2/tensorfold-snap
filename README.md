@@ -34,7 +34,7 @@ Both builds use baseline CPU instructions and upstream CUDA targets
 SM 80, 86, 110, 120 and 121. Hardware support varies by model.
 
 The icon in `snap/gui/icon.png` comes from TensorFold v1.4.8,
-`app/build/icon.png`.
+`web/ui/public/apple-touch-icon.png`.
 
 ## Build locally
 
