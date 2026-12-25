@@ -58,3 +58,16 @@ no options checked, this only validates the recipe.
   only on approved release branches and avoid duplicate Store uploads.
   Both builds must pass before publishing starts. Check both architectures
   afterwards because the uploads run sequentially.
+
+## Local CI checks
+
+Run `snapcraft expand-extensions` to validate the recipe. Use
+`scripts/release-channel refs/heads/main` to preview a branch's target.
+After installing a local build, run `scripts/check-snap` to exercise the
+confined launcher and check shared libraries against the core26 loader.
+This smoke test needs no GPU. Run `tensorfold start --check` separately
+on NVIDIA hardware to verify inference.
+
+The public key in `snap/keys/60DF8A40.asc` authenticates NVIDIA's CUDA
+APT repositories for Ubuntu 26.04. Snapcraft matches it against the full
+fingerprint in the recipe.

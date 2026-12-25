@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Print the edge channel for a full Git ref and matching recipe version.
+set -euo pipefail
+
+ref=${1:?expected a full branch ref}
+if [[ $ref == refs/heads/main ]]; then
+  echo latest/edge
+elif [[ $ref =~ ^refs/heads/([0-9]+)\.x$ ]]; then
+  major=${BASH_REMATCH[1]}
+  if ! grep -q "^version: &version v${major}\\." snap/snapcraft.yaml; then
+    echo "Expected a v$major release on $ref" >&2
+    exit 1
+  fi
+  echo "$major/edge"
+else
+  echo "Unsupported release ref: $ref" >&2
+  exit 1
+fi

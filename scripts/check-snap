@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Run on a disposable runner after installing the locally built snap.
+set -euo pipefail
+
+cd /snap/tensorfold/current
+snap run tensorfold --version
+
+libs=(lib/libtfgrammar.so lib/libcudart.so.13 lib/libcublas.so.13 lib/libcublasLt.so.13)
+if [[ $(uname -m) == aarch64 ]]; then
+  libs+=(bin/libclef_cuda.so)
+fi
+
+# Resolve optional libraries with the base snap's loader, without a GPU.
+base="/snap/core26/current/usr/lib/$(uname -m)-linux-gnu"
+loader=("$base"/ld-linux-*.so.*)
+for lib in "${libs[@]}"; do
+  "${loader[0]}" --inhibit-cache --library-path "$PWD/lib:$base" --list "$lib"
+done

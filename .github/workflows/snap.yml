@@ -40,9 +40,8 @@ jobs:
           persist-credentials: false
       - run: sudo snap install snapcraft --classic --channel=9.x/stable
       - name: Validate Snapcraft metadata and GPU extension
-        run: |
-          snapcraft expand-extensions > "$RUNNER_TEMP/expanded.yaml"
-          grep -q 'gpu-2604-wrapper' "$RUNNER_TEMP/expanded.yaml"
+        shell: bash
+        run: snapcraft expand-extensions | grep 'gpu-2604-wrapper'
 
   credentials:
     if: github.event_name == 'workflow_dispatch' && (inputs.publish || inputs.check_only)
@@ -50,14 +49,10 @@ jobs:
     environment: snap-store
     steps:
       - run: sudo snap install snapcraft --classic --channel=9.x/stable
-      - name: Verify Store access before compiling
+      - name: Verify Store access
         env:
           SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
-        run: |
-          : "${SNAPCRAFT_STORE_CREDENTIALS:?Missing snap-store environment secret}"
-
-          snapcraft whoami | grep -E '^(permissions|channels|snaps|expires):'
-          snapcraft status tensorfold
+        run: snapcraft status tensorfold
 
   build:
     needs: [validate, credentials]
@@ -87,51 +82,24 @@ jobs:
       - name: Select Store track
         id: target
         if: github.event_name == 'workflow_dispatch' && inputs.publish
-        run: |
-          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
-            track=latest
-          elif [[ "$GITHUB_REF" =~ ^refs/heads/([0-9]+)\.x$ ]]; then
-            track="${BASH_REMATCH[1]}"
-            grep -q "^version: &version v${track}\\." snap/snapcraft.yaml
-          else
-            echo "Publish from main or a matching major release branch" >&2
-            exit 1
-          fi
-          echo "channel=$track/edge" >> "$GITHUB_OUTPUT"
+        run: scripts/release-channel "$GITHUB_REF" | sed 's/^/channel=/' >> "$GITHUB_OUTPUT"
+        shell: bash
 
       - name: Build in an Ubuntu 26.04 LXD container
         uses: canonical/action-build@3bdaa03e1ba6bf59a65f84a751d943d549a54e79 # v1.3.0
         with:
           snapcraft-channel: 9.x/stable
 
-      - name: Check packaged executable and libraries
-        run: |
-          unsquashfs -d "$RUNNER_TEMP/package" tensorfold_*_${{ matrix.arch }}.snap
-          docker run --rm --network none -v "$RUNNER_TEMP/package:/package:ro" \
-            -w /package ubuntu:26.04 bash -eu -c '
-              export LD_LIBRARY_PATH=/package/lib
-              bin/tensorfold-native --version
-              test -s lib/libtfgrammar.so
-              test -s lib/libcudart.so.13
-              test -s lib/libcublas.so.13
-              test -s lib/libcublasLt.so.13
-              if [[ $(uname -m) == aarch64 ]]; then
-                test -s bin/libclef_cuda.so
-              fi
-              for lib in lib/*.so* bin/*.so; do
-                [[ -f "$lib" ]] || continue
-                deps=$(ldd "$lib")
-                if grep -Fq "not found" <<< "$deps"; then
-                  echo "$deps" >&2
-                  exit 1
-                fi
-              done
-            '
+      - name: Give the artifact a predictable filename
+        run: mv tensorfold_*_${{ matrix.arch }}.snap tensorfold-${{ matrix.arch }}.snap
+      - name: Install the built snap on the runner
+        run: sudo snap install --dangerous ./tensorfold-${{ matrix.arch }}.snap
+      - run: scripts/check-snap
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: tensorfold-${{ matrix.arch }}
-          path: tensorfold_*_${{ matrix.arch }}.snap
+          path: tensorfold-${{ matrix.arch }}.snap
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -147,26 +115,19 @@ jobs:
         with:
           pattern: tensorfold-*
           merge-multiple: true
-      - name: Locate both tested snaps
-        id: files
-        run: |
-          shopt -s failglob
-          for arch in arm64 amd64; do
-            files=(tensorfold_*_"$arch".snap)
-            test "${#files[@]}" -eq 1
-            echo "$arch=${files[0]}" >> "$GITHUB_OUTPUT"
-          done
+      - name: Verify both artifacts are present
+        run: test -s tensorfold-amd64.snap && test -s tensorfold-arm64.snap
       - name: Publish amd64
         uses: canonical/action-publish@214b86e5ca036ead1668c79afb81e550e6c54d40 # v1.2.0
         env:
           SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
         with:
-          snap: ${{ steps.files.outputs.amd64 }}
+          snap: tensorfold-amd64.snap
           release: ${{ needs.build.outputs.channel }}
       - name: Publish arm64
         uses: canonical/action-publish@214b86e5ca036ead1668c79afb81e550e6c54d40 # v1.2.0
         env:
           SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
         with:
-          snap: ${{ steps.files.outputs.arm64 }}
+          snap: tensorfold-arm64.snap
           release: ${{ needs.build.outputs.channel }}
