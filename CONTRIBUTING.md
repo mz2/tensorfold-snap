@@ -35,17 +35,26 @@ Remove the branch rule and retire its channel access when support ends.
 
 ## Verify and publish
 
-Pushes to main and numbered release branches, and pull requests, build
-amd64 and arm64 snaps on native GitHub runners. CI checks the unpacked
-executable and libraries without a GPU. Artifacts expire after seven days.
-Test inference on representative hardware before promoting a release.
+Pull requests and pushes to main or numbered release branches only
+validate the Snapcraft recipe and GPU extension on amd64 and arm64.
+These checks do not compile CUDA or access Store credentials.
 
-1. In **Actions → TensorFold snap → Run workflow**, select the approved
-   branch and enable **Check Store credentials only**. This verifies login
-   and reads Store status without building or uploading.
-2. For a release, run the workflow again with only **Publish** selected.
-   Both builds must pass before publishing starts.
-3. Check `snapcraft status tensorfold` for both architectures. Uploads are
-   sequential, so one may succeed even if the other fails.
+Use [Snapcraft's build service](https://snapcraft.io/build) for release
+builds once the repository is connected. Check the linked branch and
+release channel in the Store dashboard before starting a build. Verify
+both architectures with `snapcraft status tensorfold` and test inference
+on representative hardware before promoting a revision.
 
-Automatic runs never publish. The workflow releases only to edge.
+### Manual GitHub Actions fallback
+
+In **Actions → TensorFold snap → Run workflow**, select a branch. With
+no options checked, this only validates the recipe.
+
+- **Check Store credentials only** skips builds and publishing.
+- **Run full CUDA builds** compiles both snaps on GitHub-hosted runners
+  and retains artifacts for seven days. These jobs can exhaust runner
+  resources. Prefer an isolated local build or the Store build service.
+- **Build both snaps and publish** also requests a full build. Use this
+  only on approved release branches and avoid duplicate Store uploads.
+  Both builds must pass before publishing starts. Check both architectures
+  afterwards because the uploads run sequentially.

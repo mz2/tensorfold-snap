@@ -5,12 +5,16 @@ on:
     branches: [main, '[0-9]+.x']
   workflow_dispatch:
     inputs:
+      build_snaps:
+        description: Run full CUDA builds on hosted runners (manual fallback)
+        type: boolean
+        default: false
       check_only:
         description: Check Store credentials only (skip building and publishing)
         type: boolean
         default: false
       publish:
-        description: Publish to the selected branch's edge channel
+        description: Build both snaps and publish to the selected branch's edge channel
         type: boolean
         default: false
 
@@ -18,6 +22,28 @@ permissions:
   contents: read
 
 jobs:
+  validate:
+    if: github.event_name != 'workflow_dispatch' || !inputs.check_only
+    name: Validate recipe (${{ matrix.arch }})
+    strategy:
+      matrix:
+        include:
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+          - arch: amd64
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: sudo snap install snapcraft --classic --channel=9.x/stable
+      - name: Validate Snapcraft metadata and GPU extension
+        run: |
+          snapcraft expand-extensions > "$RUNNER_TEMP/expanded.yaml"
+          grep -q 'gpu-2604-wrapper' "$RUNNER_TEMP/expanded.yaml"
+
   credentials:
     if: github.event_name == 'workflow_dispatch' && (inputs.publish || inputs.check_only)
     runs-on: ubuntu-24.04
@@ -34,10 +60,12 @@ jobs:
           snapcraft status tensorfold
 
   build:
-    needs: credentials
+    needs: [validate, credentials]
     if: >-
-      !cancelled() && !inputs.check_only && (needs.credentials.result == 'success' ||
-      (needs.credentials.result == 'skipped' && !inputs.publish))
+      !cancelled() && github.event_name == 'workflow_dispatch' &&
+      !inputs.check_only && (inputs.build_snaps || inputs.publish) &&
+      needs.validate.result == 'success' &&
+      (!inputs.publish || needs.credentials.result == 'success')
     name: Build ${{ matrix.arch }}
     strategy:
       fail-fast: false
